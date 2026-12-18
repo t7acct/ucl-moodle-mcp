@@ -92,3 +92,37 @@ test('retains Chrome error codes without echoing query parameters', async () => 
   assert.match(result[0].error, /forcedownload=1/);
   assert.doesNotMatch(result[0].error, /X-Amz-Signature=/);
 });
+
+test('matching strong entity tag stops the transfer before sending file data', async () => {
+  globalThis.fetch = async () => response(file, '%PDF', {etag: '"abc"'});
+  replies = [];
+  receive({ id: 'reuse', op: 'download', args: { url: file, etag: '"abc"' } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(replies, [{id: 'reuse', done: true, unchanged: true}]);
+});
+
+test('course list scopes cached data without returning the Moodle key', async () => {
+  let key = 'exampleSessionA';
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/my/courses.php')) {
+      return response(url, `<script>M.cfg = {"userid":42,"sesskey":"${key}"};</script>`, {'content-type':'text/html'});
+    }
+    return response(url, JSON.stringify([{data:{courses:[{id:17,shortname:'CODE',fullname:'Example'}]}}]));
+  };
+  async function courses() {
+    replies = [];
+    receive({id:'courses', op:'courses', args:{}});
+    for (let i=0; i<100 && !replies.length; i++) await new Promise(resolve => setTimeout(resolve, 1));
+    assert.ok(replies[0]?.result);
+    return replies[0].result;
+  }
+  const first = await courses();
+  assert.ok(first.account);
+  assert.equal(first.courses[0].code, 'CODE');
+  assert.ok(!JSON.stringify(first).includes(key));
+  key = 'exampleSessionB';
+  const second = await courses();
+  assert.equal(first.account, second.account);
+  assert.notEqual(first.session, second.session);
+});

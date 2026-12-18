@@ -45,7 +45,10 @@ def encode(message):
 
 def exchange(op, **args):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(DEEP_MATERIALS_TIMEOUT if op == "materials" and args.get("deep") else TIMEOUT)
+        timeout = DEEP_MATERIALS_TIMEOUT if op == "materials" and args.get("deep") else TIMEOUT
+        if "budget_ms" in args:
+            timeout = min(timeout, args["budget_ms"] / 1000 + 3)
+        conn.settimeout(timeout)
         try:
             conn.connect(str(SOCKET))
         except (FileNotFoundError, ConnectionRefusedError):
@@ -153,7 +156,7 @@ class RequestHandler(socketserver.StreamRequestHandler):
             except ValueError:
                 self.wfile.write(b'{"error":"The Moodle bridge request is invalid."}\n')
                 return
-            if not isinstance(request, dict) or request.get("op") not in {"courses", "materials", "download", "mobile_service"}:
+            if not isinstance(request, dict) or request.get("op") not in {"courses", "materials", "download", "mobile_service", "assessments"}:
                 self.wfile.write(b'{"error":"Unknown Moodle bridge operation."}\n')
                 return
             for reply in self.server.port.request(request):
